@@ -13,11 +13,16 @@ pub(crate) struct LocalComposeCli {
 
 impl LocalComposeCli {
     pub(super) fn new(compose_files: Vec<PathBuf>) -> Self {
-        // `docker compose` runs in `working_dir`, so relative paths would be resolved against it
-        let compose_files: Vec<_> = compose_files
-            .into_iter()
-            .map(|path| std::path::absolute(&path).unwrap_or(path))
-            .collect();
+        // `docker compose` runs in the directory of the first file, so when that path is relative,
+        // the paths have to be resolved before the working directory changes
+        let compose_files = if compose_files.first().is_some_and(|path| path.is_relative()) {
+            compose_files
+                .into_iter()
+                .map(|path| std::path::absolute(&path).unwrap_or(path))
+                .collect()
+        } else {
+            compose_files
+        };
         let working_dir = Self::extract_current_dir(&compose_files).to_path_buf();
 
         Self {
@@ -146,6 +151,16 @@ mod tests {
                 current_dir.join("docker-compose.test.yml"),
             ]
         );
+
+        Ok(())
+    }
+
+    #[test]
+    fn relative_compose_file_after_an_absolute_one_is_kept() -> anyhow::Result<()> {
+        let absolute = std::env::current_dir()?.join("tests/docker-compose.yml");
+        let files = vec![absolute, "docker-compose.test.yml".into()];
+
+        assert_eq!(LocalComposeCli::new(files.clone()).compose_files, files);
 
         Ok(())
     }
